@@ -49,7 +49,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val CHANNEL_ID = "pump_alarm_channel"
+        const val CHANNEL_ID = "pump_alarm_channel_v2"
         const val NOTIFICATION_ID = 1001
 
         fun createAlarmChannel(context: Context) {

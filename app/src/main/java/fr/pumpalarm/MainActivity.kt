@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -32,6 +34,29 @@ private val Orange = Color(0xFFFF7139)
 private val Dark = Color(0xFF111318)
 
 class MainActivity : ComponentActivity() {
+    private var previewRingtone: Ringtone? = null
+
+    private fun toggleAlarmPreview(): Boolean {
+        if (previewRingtone?.isPlaying == true) {
+            previewRingtone?.stop()
+            previewRingtone = null
+            return false
+        }
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val sound = uri?.let { RingtoneManager.getRingtone(this, it) } ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) sound.isLooping = true
+        sound.play()
+        previewRingtone = sound
+        return true
+    }
+
+    override fun onDestroy() {
+        previewRingtone?.stop()
+        previewRingtone = null
+        super.onDestroy()
+    }
+
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -53,6 +78,7 @@ class MainActivity : ComponentActivity() {
             var minute by remember { mutableIntStateOf(prefs.getInt("minute", 0)) }
             var reps by remember { mutableIntStateOf(prefs.getInt("reps", 5)) }
             var status by remember { mutableStateOf("Aucun réveil programmé") }
+            var previewPlaying by remember { mutableStateOf(false) }
 
             MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Dark, surface = Color(0xFF20232B))) {
                 Surface(Modifier.fillMaxSize(), color = Dark) {
@@ -103,7 +129,21 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(18.dp))
+                        OutlinedButton(
+                            onClick = {
+                                previewPlaying = toggleAlarmPreview()
+                                status = if (previewPlaying) "Test de sonnerie en cours…" else "Test de sonnerie arrêté"
+                                if (!previewPlaying && previewRingtone == null && status == "Test de sonnerie arrêté") {
+                                    // The preview may have stopped normally or no ringtone may be available.
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (previewPlaying) "ARRÊTER LA SONNERIE" else "TESTER LA SONNERIE")
+                        }
+
+                        Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = {
                                 if (Build.VERSION.SDK_INT >= 33 &&
