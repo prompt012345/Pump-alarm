@@ -1,14 +1,21 @@
 package fr.pumpalarm
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -18,14 +25,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import java.util.Calendar
 
 private val Orange = Color(0xFFFF7139)
 private val Dark = Color(0xFF111318)
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        Toast.makeText(
+            this,
+            if (granted) "Notifications autorisées" else "Autorise les notifications pour entendre le réveil",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AlarmReceiver.createAlarmChannel(this)
+
         val prefs = getSharedPreferences("pump_alarm", Context.MODE_PRIVATE)
 
         setContent {
@@ -86,7 +106,35 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(22.dp))
                         Button(
                             onClick = {
-                                // Update the UI first so a scheduling error cannot look like a dead button.
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    status = "Autorise les notifications, puis appuie encore."
+                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    return@Button
+                                }
+
+                                val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    !alarmManager.canScheduleExactAlarms()
+                                ) {
+                                    status = "Autorise les alarmes exactes, puis appuie encore."
+                                    try {
+                                        startActivity(
+                                            Intent(
+                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                Uri.parse("package:$packageName")
+                                            )
+                                        )
+                                    } catch (e: Exception) {
+                                        Log.e("PumpAlarm", "Impossible d'ouvrir les réglages d'alarme", e)
+                                    }
+                                    return@Button
+                                }
+
                                 status = "Activation en cours…"
                                 prefs.edit()
                                     .putInt("hour", hour)
@@ -97,6 +145,11 @@ class MainActivity : ComponentActivity() {
                                 try {
                                     scheduleAlarm(hour, minute, reps)
                                     status = "Réveil activé pour %02d:%02d".format(hour, minute)
+                                    if (Build.VERSION.SDK_INT >= 34 &&
+                                        !getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+                                    ) {
+                                        status += " (autorise l'affichage plein écran dans les réglages)"
+                                    }
                                 } catch (e: Exception) {
                                     Log.e("PumpAlarm", "Impossible de programmer le réveil", e)
                                     status = "Erreur : ${e.message ?: e.javaClass.simpleName}"
@@ -128,7 +181,7 @@ class MainActivity : ComponentActivity() {
                         Text(status, color = Color.LightGray)
                         Spacer(Modifier.height(18.dp))
                         Text(
-                            "Pendant le défi, la caméra compte les répétitions. Un bouton d'arrêt reste disponible.",
+                            "Pendant le défi, la caméra compte les répétitions. Tu peux arrêter à tout moment.",
                             color = Color.Gray,
                             fontSize = 12.sp
                         )
@@ -152,18 +205,11 @@ class MainActivity : ComponentActivity() {
             set(Calendar.MINUTE, m)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
 
         val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
-        try {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
-        } catch (e: SecurityException) {
-            // Android may deny exact alarms; use an inexact alarm rather than silently failing.
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
-        }
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
     }
 
     private fun cancelAlarm() {
