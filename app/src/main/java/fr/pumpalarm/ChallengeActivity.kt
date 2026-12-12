@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.PoseDetector
@@ -135,6 +136,7 @@ class ChallengeActivity : ComponentActivity() {
 
     private fun finishChallenge() {
         ringtone?.stop()
+        NotificationManagerCompat.from(this).cancel(AlarmReceiver.NOTIFICATION_ID)
         provider?.unbindAll()
         finish()
     }
